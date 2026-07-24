@@ -6,10 +6,11 @@ import BackLink from "@/app/components/BackLink";
 import NfcStatusBar from "@/app/components/NfcStatusBar";
 import { useNfcStatus } from "@/app/hooks/useNfcStatus";
 import EventSetupPanel from "./EventSetupPanel";
+import ExportPanel from "./ExportPanel";
 import IssuePanel from "./IssuePanel";
 import VideoPanel from "./VideoPanel";
 
-type Mode = "prepare" | "issue" | "video";
+type Mode = "prepare" | "issue" | "video" | "export";
 
 const MODE_META: Record<
   Mode,
@@ -33,6 +34,12 @@ const MODE_META: Record<
     title: "動画管理",
     description:
       "お昼休み中に受付ディスプレイ・お昼休み画面で全画面再生するプレイリストを管理します。",
+    maxWidth: "max-w-6xl",
+  },
+  export: {
+    label: "データ出力",
+    title: "データ出力",
+    description: "",
     maxWidth: "max-w-6xl",
   },
 };
@@ -107,6 +114,7 @@ export default function EventWorkspace() {
           {mode === "prepare" && <EventSetupPanel onBusyChange={setPanelBusy} />}
           {mode === "issue" && <IssuePanel onBusyChange={setPanelBusy} />}
           {mode === "video" && <VideoPanel />}
+          {mode === "export" && <ExportPanel />}
         </div>
       </div>
     </div>

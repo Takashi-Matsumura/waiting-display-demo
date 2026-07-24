@@ -112,16 +112,18 @@ export default function LunchBreakDisplay({
               />
             )
           ) : (
-            <div key={item.id} className="flex h-full w-full flex-col items-center justify-center gap-4">
+            <div key={item.id} className="flex h-full w-full items-center justify-center">
               {item.src && (
                 // eslint-disable-next-line @next/next/no-img-element -- public/や外部URLの任意パスをそのまま表示するため next/image の最適化は不要。
                 <img src={item.src} alt="" className="h-full w-full rounded-xl object-contain" />
               )}
               {(item.title || item.body) && (
                 <div
-                  className={`glass-card flex max-w-3xl flex-col gap-2 rounded-2xl p-8 text-zinc-100 2xl:max-w-4xl 2xl:p-10 ${
-                    item.src ? "absolute inset-x-0 top-6" : ""
-                  }`}
+                  className={
+                    item.src
+                      ? "glass-card absolute inset-x-0 top-6 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl p-8 text-zinc-100 2xl:max-w-4xl 2xl:p-10"
+                      : "glass-card flex h-full w-full flex-col items-center justify-center gap-4 rounded-2xl p-8 text-center text-zinc-100 2xl:p-10"
+                  }
                 >
                   {item.title && <h2 className="text-2xl font-bold 2xl:text-4xl">{item.title}</h2>}
                   {item.body && <p className="text-lg text-zinc-300 2xl:text-2xl">{item.body}</p>}

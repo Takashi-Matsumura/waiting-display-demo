@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import useSWR from "swr";
 import { jsonFetcher } from "@/lib/fetcher";
 import { DEFAULT_IMAGE_DURATION_MS, type PlaylistItem, type PlaylistItemType } from "@/lib/playlist";
@@ -17,13 +17,105 @@ function genId(): string {
 }
 
 /**
+ * 動画・画像ファイルのドラッグ＆ドロップ／選択アップロード、またはパス・URLの直接入力に
+ * 対応した src 入力欄。アップロードしたファイルは public/uploads/ に保存される
+ * (.gitignore 対象のためGitにはコミットされない)。
+ */
+function MediaSourceField({
+  type,
+  value,
+  onChange,
+}: {
+  type: PlaylistItemType;
+  value: string;
+  onChange: (src: string) => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function uploadFile(file: File) {
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      if (!res.ok) {
+        setUploadError(data.error ?? "アップロードに失敗しました。");
+        return;
+      }
+      onChange(data.path);
+    } catch {
+      setUploadError("通信エラーが発生しました。");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragOver(true);
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) uploadFile(file);
+      }}
+      className={`flex flex-col gap-2 rounded-md border-2 border-dashed p-2 transition-colors ${
+        dragOver ? "border-sky-400 bg-sky-400/5" : "border-transparent"
+      }`}
+    >
+      <div className="flex gap-2">
+        <input
+          type="text"
+          className="flex-1 rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
+          placeholder={type === "video" ? "例: /lunch-movie.mp4" : "例: /slide1.png"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          className="shrink-0 rounded-md border border-black/15 px-3 py-2 text-xs disabled:opacity-50 dark:border-white/15"
+        >
+          {uploading ? "アップロード中…" : "ファイルを選択"}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept={type === "video" ? "video/*" : "image/*"}
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) uploadFile(file);
+            e.target.value = "";
+          }}
+        />
+      </div>
+      <p className="text-[11px] text-zinc-500">
+        ここにファイルをドラッグ＆ドロップ、または「ファイルを選択」でアップロードできます(サーバー内に保存され、Gitにはコミットされません)。パス/外部URLの直接入力も可能です。
+      </p>
+      {uploadError && <p className="text-xs text-red-600 dark:text-red-400">{uploadError}</p>}
+    </div>
+  );
+}
+
+/**
  * お昼休み中に受付ディスプレイ(/checkin)・お昼休み画面(/lunch)で全画面再生する
  * プレイリスト(動画・静止画スライド)を管理するタブ。
  *
- * 動画・画像とも public/ に置いたファイル名(例: /lunch-movie.mp4)か外部URLを
- * テキストで登録する方式(アップロード機能は持たない)。上へ/下へボタンで並べ替え、
- * 各アイテムには再生中に画面下部へ重ねるテロップ(caption)を設定できる。
- * 静止画のみタイトル・本文・表示時間(秒)を追加設定できる。
+ * 動画・画像とも、ドラッグ＆ドロップ／ファイル選択でのアップロード(public/uploads/へ保存、
+ * Gitにはコミットされない)か、public/ に置いたファイル名(例: /lunch-movie.mp4)・外部URLの
+ * テキスト入力で登録できる。上へ/下へボタンで並べ替え、各アイテムには再生中に画面下部へ
+ * 重ねるテロップ(caption)を設定できる。静止画のみタイトル・本文・表示時間(秒)を追加設定できる。
  */
 export default function VideoPanel() {
   const { data, mutate } = useSWR<SettingsResponse>("/api/settings", jsonFetcher);
@@ -89,9 +181,10 @@ export default function VideoPanel() {
         <h2 className="text-xl font-bold tracking-tight">お昼休みプレイリスト</h2>
         <p className="text-sm text-zinc-500">
           お昼休み中に受付ディスプレイ・お昼休み画面で、動画と静止画スライドをCMのように順番に全画面再生します。
-          動画・画像とも public/ に置いたファイル名（例: /lunch-movie.mp4）か外部URLをテキストで登録してください
-          （アップロード機能はありません）。再生中は各アイテムの「テロップ」を画面下部に重ねて表示できます。
-          プレイリストが空の場合、お昼休み中も従来通りの受付表示のままになります。
+          動画・画像はドラッグ＆ドロップ／ファイル選択でアップロードするか、public/ に置いたファイル名
+          （例: /lunch-movie.mp4）や外部URLをテキストで登録してください。アップロードしたファイルはサーバー内
+          （public/uploads/）に保存され、Gitにはコミットされません。再生中は各アイテムの「テロップ」を画面下部に
+          重ねて表示できます。プレイリストが空の場合、お昼休み中も従来通りの受付表示のままになります。
         </p>
       </div>
 
@@ -157,16 +250,14 @@ export default function VideoPanel() {
               </div>
             </div>
 
-            <label className="flex flex-col gap-1 text-xs">
+            <div className="flex flex-col gap-1 text-xs">
               {item.type === "video" ? "動画ファイル/URL" : "画像ファイル/URL（任意）"}
-              <input
-                type="text"
-                className="rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
-                placeholder={item.type === "video" ? "例: /lunch-movie.mp4" : "例: /slide1.png"}
+              <MediaSourceField
+                type={item.type}
                 value={item.src}
-                onChange={(e) => updateItem(item.id, { src: e.target.value })}
+                onChange={(src) => updateItem(item.id, { src })}
               />
-            </label>
+            </div>
 
             {item.type === "image" && (
               <>

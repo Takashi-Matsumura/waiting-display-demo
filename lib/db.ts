@@ -3,6 +3,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 import path from "path";
 import { parseTimeToMinutes, RECEPTION_GRACE_MINUTES } from "./schedule";
+import { normalizePlaylist, legacyVideoToPlaylist, type PlaylistItem } from "./playlist";
 
 const DB_PATH = path.join(process.cwd(), "data", "waiting.db");
 
@@ -577,8 +578,11 @@ export const SETTING_ANNOUNCEMENT = "announcement";
 /** 受付ディスプレイの見出しに表示するイベントタイトルの設定キー。 */
 export const SETTING_EVENT_TITLE = "event_title";
 
-/** お昼休み画面で全画面再生する動画のパス/URLの設定キー。 */
+/** お昼休み画面で全画面再生する動画のパス/URLの設定キー。(後方互換のため残置。新規設定は SETTING_LUNCH_PLAYLIST を使う) */
 export const SETTING_LUNCH_VIDEO = "lunch_video";
+
+/** お昼休みプレイリスト(動画・静止画スライドの配列をJSON文字列化したもの)の設定キー。 */
+export const SETTING_LUNCH_PLAYLIST = "lunch_playlist";
 
 export function getSetting(key: string): string | null {
   const row = getDb().prepare(`SELECT value FROM settings WHERE key = ?`).get(key) as
@@ -594,4 +598,26 @@ export function setSetting(key: string, value: string): void {
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
     )
     .run(key, value, Date.now());
+}
+
+/**
+ * お昼休みプレイリストを取得する。SETTING_LUNCH_PLAYLIST が未設定/破損している場合は、
+ * 旧・単一動画設定(SETTING_LUNCH_VIDEO)が非空であれば1要素のプレイリストとして扱う
+ * (後方互換フォールバック)。
+ */
+export function getLunchPlaylist(): PlaylistItem[] {
+  const raw = getSetting(SETTING_LUNCH_PLAYLIST);
+  if (raw) {
+    try {
+      const items = normalizePlaylist(JSON.parse(raw));
+      if (items.length) return items;
+    } catch {
+      // JSON破損時は下の後方互換フォールバックへ進む
+    }
+  }
+  return legacyVideoToPlaylist(getSetting(SETTING_LUNCH_VIDEO));
+}
+
+export function setLunchPlaylist(items: PlaylistItem[]): void {
+  setSetting(SETTING_LUNCH_PLAYLIST, JSON.stringify(normalizePlaylist(items)));
 }

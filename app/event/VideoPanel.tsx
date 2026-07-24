@@ -91,7 +91,11 @@ function MediaSourceField({
         <input
           ref={fileInputRef}
           type="file"
-          accept={type === "video" ? "video/*" : "image/*"}
+          accept={
+            type === "video"
+              ? "video/mp4,video/webm,video/quicktime,video/ogg"
+              : "image/png,image/jpeg,image/gif,image/webp"
+          }
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];

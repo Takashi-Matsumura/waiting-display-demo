@@ -183,13 +183,6 @@ export default function VideoPanel() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h2 className="text-xl font-bold tracking-tight">お昼休みプレイリスト</h2>
-        <p className="text-sm text-zinc-500">
-          お昼休み中に受付ディスプレイ・お昼休み画面で、動画と静止画スライドをCMのように順番に全画面再生します。
-          動画・画像はドラッグ＆ドロップ／ファイル選択でアップロードするか、public/ に置いたファイル名
-          （例: /lunch-movie.mp4）や外部URLをテキストで登録してください。アップロードしたファイルはサーバー内
-          （public/uploads/）に保存され、Gitにはコミットされません。再生中は各アイテムの「テロップ」を画面下部に
-          重ねて表示できます。プレイリストが空の場合、お昼休み中も従来通りの受付表示のままになります。
-        </p>
       </div>
 
       <div className="flex flex-col gap-4">

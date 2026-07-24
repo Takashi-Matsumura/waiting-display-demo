@@ -1,6 +1,8 @@
 import {
   getSetting,
   setSetting,
+  getLunchPlaylist,
+  setLunchPlaylist,
   SETTING_ANNOUNCEMENT,
   SETTING_EVENT_TITLE,
   SETTING_LUNCH_VIDEO,
@@ -13,6 +15,7 @@ function readSettings() {
     announcement: getSetting(SETTING_ANNOUNCEMENT) ?? "",
     eventTitle: getSetting(SETTING_EVENT_TITLE) ?? "",
     lunchVideo: getSetting(SETTING_LUNCH_VIDEO) ?? "",
+    lunchPlaylist: getLunchPlaylist(),
   };
 }
 
@@ -22,7 +25,7 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   const body = await request.json();
-  const { announcement, eventTitle, lunchVideo } = body ?? {};
+  const { announcement, eventTitle, lunchVideo, lunchPlaylist } = body ?? {};
 
   if (announcement !== undefined) {
     if (typeof announcement !== "string") {
@@ -43,6 +46,13 @@ export async function PUT(request: Request) {
       return Response.json({ error: "lunchVideo は文字列で指定してください。" }, { status: 400 });
     }
     setSetting(SETTING_LUNCH_VIDEO, lunchVideo);
+  }
+
+  if (lunchPlaylist !== undefined) {
+    if (!Array.isArray(lunchPlaylist)) {
+      return Response.json({ error: "lunchPlaylist は配列で指定してください。" }, { status: 400 });
+    }
+    setLunchPlaylist(lunchPlaylist);
   }
 
   return Response.json(readSettings());

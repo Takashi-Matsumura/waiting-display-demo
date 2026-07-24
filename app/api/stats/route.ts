@@ -1,6 +1,7 @@
 import {
   getSetting,
   getStats,
+  getLunchPlaylist,
   SETTING_ANNOUNCEMENT,
   SETTING_EVENT_TITLE,
   SETTING_LUNCH_VIDEO,
@@ -33,5 +34,6 @@ export async function GET() {
     announcement: getSetting(SETTING_ANNOUNCEMENT) ?? "",
     eventTitle: getSetting(SETTING_EVENT_TITLE) ?? "",
     lunchVideo: getSetting(SETTING_LUNCH_VIDEO) ?? "",
+    lunchPlaylist: getLunchPlaylist(),
   });
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import useSWR from "swr";
 import { jsonFetcher } from "@/lib/fetcher";
+import type { PlaylistItem } from "@/lib/playlist";
 import LunchBreakDisplay from "../checkin/LunchBreakDisplay";
 
 interface LunchBreak {
@@ -13,7 +14,7 @@ interface LunchBreak {
 interface StatsResponse {
   eventTitle: string;
   lunchBreak: LunchBreak | null;
-  lunchVideo: string;
+  lunchPlaylist: PlaylistItem[];
 }
 
 const POLL_INTERVAL_MS = 2500;
@@ -38,7 +39,7 @@ export default function LunchScreen() {
 
       <LunchBreakDisplay
         lunchBreak={data?.lunchBreak ?? null}
-        videoSrc={data?.lunchVideo ?? ""}
+        playlist={data?.lunchPlaylist ?? []}
         eventTitle={data?.eventTitle}
       />
     </div>

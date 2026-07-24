@@ -7,8 +7,9 @@ import NfcStatusBar from "@/app/components/NfcStatusBar";
 import { useNfcStatus } from "@/app/hooks/useNfcStatus";
 import EventSetupPanel from "./EventSetupPanel";
 import IssuePanel from "./IssuePanel";
+import VideoPanel from "./VideoPanel";
 
-type Mode = "prepare" | "issue";
+type Mode = "prepare" | "issue" | "video";
 
 const MODE_META: Record<
   Mode,
@@ -27,10 +28,17 @@ const MODE_META: Record<
       "タグをかざして準備済みの整理番号・時間枠を確認し、受付名を書き込んで発行します。",
     maxWidth: "max-w-6xl",
   },
+  video: {
+    label: "動画管理",
+    title: "動画管理",
+    description:
+      "お昼休み中に受付ディスプレイ・お昼休み画面で全画面再生するプレイリストを管理します。",
+    maxWidth: "max-w-6xl",
+  },
 };
 
 function resolveMode(value: string | null): Mode {
-  return value === "issue" ? "issue" : "prepare";
+  return value && value in MODE_META ? (value as Mode) : "prepare";
 }
 
 export default function EventWorkspace() {
@@ -49,7 +57,7 @@ export default function EventWorkspace() {
 
   function handleModeChange(next: Mode) {
     if (next === mode || switchDisabled) return;
-    router.replace(next === "prepare" ? "/event" : "/event?mode=issue", {
+    router.replace(next === "prepare" ? "/event" : `/event?mode=${next}`, {
       scroll: false,
     });
   }
@@ -96,11 +104,9 @@ export default function EventWorkspace() {
 
         <div className={`flex flex-col gap-6 ${meta.description ? "mt-8" : ""}`}>
           {mode === "issue" && <NfcStatusBar nfc={nfc} />}
-          {mode === "prepare" ? (
-            <EventSetupPanel onBusyChange={setPanelBusy} />
-          ) : (
-            <IssuePanel onBusyChange={setPanelBusy} />
-          )}
+          {mode === "prepare" && <EventSetupPanel onBusyChange={setPanelBusy} />}
+          {mode === "issue" && <IssuePanel onBusyChange={setPanelBusy} />}
+          {mode === "video" && <VideoPanel />}
         </div>
       </div>
     </div>

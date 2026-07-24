@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { jsonFetcher } from "@/lib/fetcher";
+import type { PlaylistItem } from "@/lib/playlist";
 import CheckinPanel from "./CheckinPanel";
 import CurrentNextBoard from "./CurrentNextBoard";
 import IssuanceStatus from "./IssuanceStatus";
@@ -43,7 +44,7 @@ interface StatsResponse {
   eventTitle: string;
   lunchBreak: LunchBreak | null;
   isLunchBreakNow: boolean;
-  lunchVideo: string;
+  lunchPlaylist: PlaylistItem[];
 }
 
 const POLL_INTERVAL_MS = 2500;
@@ -66,7 +67,8 @@ export default function CheckinScreen() {
     onSuccess: () => setUpdatedAt(new Date()),
   });
 
-  const isLunchMode = manualLunchMode || Boolean(data?.isLunchBreakNow && data?.lunchVideo);
+  const isLunchMode =
+    manualLunchMode || Boolean(data?.isLunchBreakNow && (data?.lunchPlaylist?.length ?? 0) > 0);
 
   return (
     <div className="flip-container mx-auto min-h-0 w-full max-w-6xl flex-1 2xl:max-w-[1900px]">
@@ -128,8 +130,9 @@ export default function CheckinScreen() {
         >
           <LunchBreakDisplay
             lunchBreak={data?.lunchBreak ?? null}
-            videoSrc={data?.lunchVideo ?? ""}
+            playlist={data?.lunchPlaylist ?? []}
             eventTitle={data?.eventTitle}
+            active={isLunchMode}
           />
         </button>
       </div>

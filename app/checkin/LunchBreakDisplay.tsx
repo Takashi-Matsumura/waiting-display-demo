@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_IMAGE_DURATION_MS, type PlaylistItem } from "@/lib/playlist";
 
 interface LunchBreak {
   startTime: string;
@@ -8,29 +9,73 @@ interface LunchBreak {
 }
 
 /**
- * お昼休み中の全画面表示。ブースで開催しているプログラムの紹介動画をループ再生しつつ、
- * 「ただいまお昼休み中」であることと受付再開時刻を案内する。
+ * お昼休み中の全画面表示。ブースで開催しているプログラムの紹介動画・静止画スライドを
+ * CMのように順番にループ再生しつつ、「ただいまお昼休み中」であることと受付再開時刻を案内する。
  *
- * - videoSrc が設定されていれば、public/ に置いた動画ファイル(例: "/lunch-movie.mp4")や
- *   外部URLを主役として全画面表示する(autoPlay のため muted 必須)。
- * - videoSrc が空欄の場合はテキスト案内のみのフォールバック表示にする。
+ * - playlist が空でなければ、動画(自動再生・終了で次へ)と静止画スライド(表示時間経過で次へ)を
+ *   順番に全画面表示する。各アイテムには任意でテロップ(caption)を画面下部に重ねられる。
+ *   動画は autoPlay のため muted 必須。要素が1件のみの場合は互換のため単体ループ再生する。
+ * - active=false の間(例: /checkin でお昼休み面が裏に隠れている間)は再生・自動送りを止める。
+ * - playlist が空の場合はテキスト案内のみのフォールバック表示にする。
  */
 export default function LunchBreakDisplay({
   lunchBreak,
-  videoSrc,
+  playlist,
   eventTitle,
+  active = true,
 }: {
   lunchBreak: LunchBreak | null;
-  videoSrc: string;
+  playlist: PlaylistItem[];
   eventTitle?: string;
+  active?: boolean;
 }) {
   const [now, setNow] = useState<Date | null>(null);
+  const [index, setIndex] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    setNow(new Date());
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
+    // setState をエフェクト本体で直接同期呼び出ししない(react-hooks/set-state-in-effect)ため、
+    // 初回更新も setInterval と同じ「コールバック経由」の形にして setTimeout(0) 経由で行う。
+    const update = () => setNow(new Date());
+    const timer = setInterval(update, 1000);
+    const initial = setTimeout(update, 0);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(initial);
+    };
   }, []);
+
+  // /api/stats のポーリングのたびに playlist は新しい配列参照になるが、goNext・item の算出は
+  // いずれも length(プリミティブ)や ?? フォールバックで安全に再計算されるため、playlist変化を
+  // 検知して index をリセットするための専用エフェクトは不要(不要なエフェクトを増やさない)。
+  const length = playlist.length;
+
+  const goNext = useCallback(() => {
+    setIndex((i) => (length ? (i + 1) % length : 0));
+  }, [length]);
+
+  const item = playlist[index] ?? playlist[0] ?? null;
+  const isSingleItem = length === 1;
+
+  // 動画の再生/一時停止を active に追従させる。key={item.id} により
+  // アイテム切替時は要素ごと作り直されるため、ここでは主に active のオン/オフを扱う。
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (active) {
+      el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [active, item?.id]);
+
+  // 静止画スライドは表示時間の経過で次のアイテムへ自動的に進む。
+  useEffect(() => {
+    if (!active || !item || item.type !== "image") return;
+    const duration = item.durationMs ?? DEFAULT_IMAGE_DURATION_MS;
+    const timer = setTimeout(goNext, duration);
+    return () => clearTimeout(timer);
+  }, [active, item, goNext]);
 
   return (
     <div className="grid h-full min-h-0 grid-rows-[auto_1fr_auto] justify-items-center gap-6 overflow-hidden text-center 2xl:gap-8">
@@ -50,17 +95,48 @@ export default function LunchBreakDisplay({
         </div>
       </div>
 
-      {videoSrc ? (
-        <div className="flex h-full min-h-0 w-full items-center justify-center overflow-hidden">
-          <video
-            key={videoSrc}
-            src={videoSrc}
-            autoPlay
-            muted
-            loop
-            playsInline
-            className="h-full w-full rounded-xl object-contain"
-          />
+      {item ? (
+        <div className="relative flex h-full min-h-0 w-full items-center justify-center overflow-hidden">
+          {item.type === "video" ? (
+            item.src && (
+              <video
+                key={item.id}
+                ref={videoRef}
+                src={item.src}
+                autoPlay
+                muted
+                loop={isSingleItem}
+                playsInline
+                onEnded={goNext}
+                className="h-full w-full rounded-xl object-contain"
+              />
+            )
+          ) : (
+            <div key={item.id} className="flex h-full w-full items-center justify-center">
+              {item.src && (
+                // eslint-disable-next-line @next/next/no-img-element -- public/や外部URLの任意パスをそのまま表示するため next/image の最適化は不要。
+                <img src={item.src} alt="" className="h-full w-full rounded-xl object-contain" />
+              )}
+              {(item.title || item.body) && (
+                <div
+                  className={
+                    item.src
+                      ? "glass-card absolute inset-x-0 top-6 mx-auto flex max-w-3xl flex-col gap-2 rounded-2xl p-8 text-zinc-100 2xl:max-w-4xl 2xl:p-10"
+                      : "glass-card flex h-full w-full flex-col items-center justify-center gap-4 rounded-2xl p-8 text-center text-zinc-100 2xl:p-10"
+                  }
+                >
+                  {item.title && <h2 className="text-2xl font-bold 2xl:text-4xl">{item.title}</h2>}
+                  {item.body && <p className="text-lg text-zinc-300 2xl:text-2xl">{item.body}</p>}
+                </div>
+              )}
+            </div>
+          )}
+
+          {item.caption && (
+            <div className="absolute inset-x-0 bottom-0 bg-black/60 px-6 py-3 text-lg font-medium text-white 2xl:py-4 2xl:text-2xl">
+              {item.caption}
+            </div>
+          )}
         </div>
       ) : (
         <div className="glass-card flex w-full max-w-2xl flex-col gap-2 rounded-2xl p-8 text-zinc-300 2xl:max-w-3xl 2xl:p-10 2xl:text-xl">

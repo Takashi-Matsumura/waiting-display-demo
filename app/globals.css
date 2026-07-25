@@ -90,3 +90,30 @@ body {
 .flip-face-back {
   transform: rotateY(180deg);
 }
+
+/* お昼休み表示のテロップ(caption)を右から左へ流れるように表示するマーキー。
+   子要素に「コンテナ幅ぶんの余白(padding-left: 100%)」を先頭に持たせてから
+   「自身の全幅ぶん(padding+テキスト幅)を左へ移動(translateX(-100%))」させることで、
+   テキストの長さによらず画面右端の外から始まり画面左端の外でちょうど終わる
+   (余白や見切れが出ない、CSSのみのマーキー手法)。 */
+.marquee-track {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-text {
+  display: inline-block;
+  padding-left: 100%;
+  animation-name: marquee-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}

@@ -133,8 +133,14 @@ export default function LunchBreakDisplay({
           )}
 
           {item.caption && (
-            <div className="absolute inset-x-0 bottom-0 bg-black/60 px-6 py-3 text-lg font-medium text-white 2xl:py-4 2xl:text-2xl">
-              {item.caption}
+            <div className="marquee-track absolute inset-x-0 bottom-0 bg-black/60 py-3 text-lg font-medium text-white 2xl:py-4 2xl:text-2xl">
+              <span
+                key={item.id}
+                className="marquee-text"
+                style={{ animationDuration: `${Math.max(10, item.caption.length * 0.35)}s` }}
+              >
+                {item.caption}
+              </span>
             </div>
           )}
         </div>

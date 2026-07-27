@@ -6,6 +6,7 @@ import { jsonFetcher } from "@/lib/fetcher";
 import { encodeTicketPayload } from "@/lib/payload";
 import { buildReceptionUrl } from "@/lib/card-url";
 import NfcStatusBar from "@/app/components/NfcStatusBar";
+import NfcTapWaiting from "@/app/components/NfcTapWaiting";
 import { useNfcStatus } from "@/app/hooks/useNfcStatus";
 import { formatTimeRange, useSlots, type SlotStat } from "@/app/hooks/useSlots";
 
@@ -606,27 +607,22 @@ export default function EventSetupPanel({
             <span className="font-medium text-foreground">{armingSuggested}</span>{" "}
             を準備します。
           </p>
-          <div className="mt-6 flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
-            <span className="text-sm font-medium">タグをかざしてください…</span>
-            {armingSuggested && (
-              <>
-                <p className="break-all px-4 text-center text-[10px] text-zinc-500">
-                  {encodeTicketPayload({ t: armingSuggested, n: "", s: armingSlot.key })}
-                </p>
-                <p className="break-all px-4 text-center text-[10px] text-zinc-500">
-                  {buildReceptionUrl({ t: armingSuggested, n: "", s: armingSlot.key })}
-                </p>
-              </>
-            )}
-          </div>
-          <div className="mt-6 flex justify-end">
-            <button
-              type="button"
-              onClick={() => handleCancelPrepare(armingSlot.id)}
-              className="rounded-full border border-black/15 px-4 py-2 text-sm dark:border-white/15"
-            >
-              キャンセル
-            </button>
+          <div className="mt-6">
+            <NfcTapWaiting
+              onCancel={() => handleCancelPrepare(armingSlot.id)}
+              preview={
+                armingSuggested && (
+                  <>
+                    <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                      {encodeTicketPayload({ t: armingSuggested, n: "", s: armingSlot.key })}
+                    </p>
+                    <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                      {buildReceptionUrl({ t: armingSuggested, n: "", s: armingSlot.key })}
+                    </p>
+                  </>
+                )
+              }
+            />
           </div>
         </div>
       </div>
@@ -646,31 +642,28 @@ export default function EventSetupPanel({
             {armingReissue.name ? `（${armingReissue.name}）` : ""}
             の物理タグを再発行します。
           </p>
-          <div className="mt-6 flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
-            <span className="text-sm font-medium">タグをかざしてください…</span>
-            <p className="break-all px-4 text-center text-[10px] text-zinc-500">
-              {encodeTicketPayload({
-                t: armingReissue.ticketNumber,
-                n: armingReissue.name ?? "",
-                s: armingReissue.slotKey,
-              })}
-            </p>
-            <p className="break-all px-4 text-center text-[10px] text-zinc-500">
-              {buildReceptionUrl({
-                t: armingReissue.ticketNumber,
-                n: armingReissue.name ?? "",
-                s: armingReissue.slotKey,
-              })}
-            </p>
-          </div>
-          <div className="mt-6 flex justify-end">
-            <button
-              type="button"
-              onClick={() => handleCancelReissue(armingReissue.slotId)}
-              className="rounded-full border border-black/15 px-4 py-2 text-sm dark:border-white/15"
-            >
-              キャンセル
-            </button>
+          <div className="mt-6">
+            <NfcTapWaiting
+              onCancel={() => handleCancelReissue(armingReissue.slotId)}
+              preview={
+                <>
+                  <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                    {encodeTicketPayload({
+                      t: armingReissue.ticketNumber,
+                      n: armingReissue.name ?? "",
+                      s: armingReissue.slotKey,
+                    })}
+                  </p>
+                  <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                    {buildReceptionUrl({
+                      t: armingReissue.ticketNumber,
+                      n: armingReissue.name ?? "",
+                      s: armingReissue.slotKey,
+                    })}
+                  </p>
+                </>
+              }
+            />
           </div>
         </div>
       </div>

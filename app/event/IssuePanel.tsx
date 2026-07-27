@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import SlotsTable from "@/app/components/SlotsTable";
+import SlotsTable, { type SlotRowResult } from "@/app/components/SlotsTable";
+import NfcTapWaiting from "@/app/components/NfcTapWaiting";
 import { useSlots } from "@/app/hooks/useSlots";
 
 interface Identified {
   ticketNumber: string;
+  slotId: number | null;
   slotLabel: string | null;
   uid: string | null;
   alreadyIssued: boolean;
@@ -14,12 +16,19 @@ interface Identified {
 
 type Phase = "idle" | "identifying" | "identified" | "completing";
 
+/**
+ * 「整理券発行」タブ。事前準備画面と同じく、テーブルの「操作」列から発行ダイアログを開き、
+ * タグの識別→受付名の入力→書き込みまでをダイアログ内で行う(以前は右側に常設フォームが
+ * 分かれていたが、事前準備画面の「準備」ダイアログと見た目・操作感を揃えるため統合した)。
+ * タグ識別はどのタグをかざしたかで決まり、どの行の「発行」を押しても同じダイアログが開く。
+ */
 export default function IssuePanel({
   onBusyChange,
 }: {
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { data: slotsData, isLoading: slotsLoading } = useSlots();
+  const { data: slotsData, mutate: mutateSlots, isLoading: slotsLoading } = useSlots();
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [manual, setManual] = useState(false);
   const [manualTicketNumber, setManualTicketNumber] = useState("");
@@ -27,11 +36,31 @@ export default function IssuePanel({
   const [name, setName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [messageIsError, setMessageIsError] = useState(false);
+  const [rowResult, setRowResult] = useState<SlotRowResult | null>(null);
   const abortRef = useRef(false);
 
   useEffect(() => {
-    onBusyChange?.(phase !== "idle");
-  }, [phase, onBusyChange]);
+    onBusyChange?.(dialogOpen);
+  }, [dialogOpen, onBusyChange]);
+
+  function openDialog() {
+    setDialogOpen(true);
+    setPhase("idle");
+    setManual(false);
+    setManualTicketNumber("");
+    setIdentified(null);
+    setName("");
+    setMessage(null);
+    setMessageIsError(false);
+  }
+
+  function closeDialog() {
+    setDialogOpen(false);
+    setPhase("idle");
+    setIdentified(null);
+    setName("");
+    setMessage(null);
+  }
 
   async function handleIdentify(e: React.FormEvent) {
     e.preventDefault();
@@ -62,6 +91,7 @@ export default function IssuePanel({
       }
       setIdentified({
         ticketNumber: data.ticketNumber,
+        slotId: data.slotId ?? null,
         slotLabel: data.slotLabel,
         uid: data.uid,
         alreadyIssued: data.alreadyIssued,
@@ -128,14 +158,15 @@ export default function IssuePanel({
         setPhase("identified");
         return;
       }
-      setMessage(
-        `発行しました: ${identified.ticketNumber} / ${name.trim()}${data.wasNamed ? "（上書きしました）" : ""}`
-      );
-      setMessageIsError(false);
-      setIdentified(null);
-      setName("");
-      setManualTicketNumber("");
-      setPhase("idle");
+      if (identified.slotId !== null) {
+        setRowResult({
+          slotId: identified.slotId,
+          text: `発行しました: ${identified.ticketNumber} / ${name.trim()}${data.wasNamed ? "（上書きしました）" : ""}`,
+          kind: "ok",
+        });
+      }
+      await mutateSlots();
+      closeDialog();
     } catch {
       if (!abortRef.current) {
         setMessage("通信エラーが発生しました。");
@@ -154,139 +185,150 @@ export default function IssuePanel({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-5">
-      {/* 左: 登録済みの時間枠 */}
-      <div className="order-2 flex flex-col gap-3 lg:order-1 lg:col-span-3">
-        <h2 className="text-lg font-semibold">登録済みの時間枠</h2>
-        <p className="text-xs text-zinc-500">
-          発行前の確認用です。整理番号・残数はこちらで確認できます。
-        </p>
-        <SlotsTable slots={slotsData?.slots ?? []} isLoading={slotsLoading} />
-      </div>
+    <div className="flex flex-col gap-3">
+      <h2 className="text-lg font-semibold">登録済みの時間枠</h2>
+      <p className="text-xs text-zinc-500">
+        「操作」列の「発行」から、タグの識別→受付名の入力→書き込みまでを行います。
+        タグの内容で整理券が決まるため、どの行から始めても同じ手順になります。
+      </p>
+      <SlotsTable
+        slots={slotsData?.slots ?? []}
+        isLoading={slotsLoading}
+        onIssue={openDialog}
+        issueDisabled={dialogOpen}
+        rowResult={rowResult}
+      />
 
-      {/* 右: タグの読み取り・発行 */}
-      <div className="order-1 flex flex-col gap-6 lg:order-2 lg:col-span-2">
-        {(phase === "idle" || phase === "identifying") && (
-          <form
-            onSubmit={handleIdentify}
-            className="flex flex-col gap-4 rounded-xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-zinc-900"
-          >
-            <h2 className="text-lg font-semibold">ステップ1: タグを識別</h2>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={manual}
-                onChange={(e) => setManual(e.target.checked)}
-                disabled={phase === "identifying"}
-              />
-              手動照会（NFC読取を行わず整理番号を直接入力する。検証用）
-            </label>
-            {manual && (
-              <label className="flex flex-col gap-1 text-sm">
-                整理番号
-                <input
-                  className="rounded-md border border-black/15 px-3 py-2 dark:border-white/15 dark:bg-black"
-                  placeholder="A-001"
-                  value={manualTicketNumber}
-                  onChange={(e) => setManualTicketNumber(e.target.value)}
-                  disabled={phase === "identifying"}
-                />
-              </label>
+      {dialogOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl dark:bg-zinc-900">
+            {(phase === "idle" || phase === "identifying") && (
+              <form onSubmit={handleIdentify} className="flex flex-col gap-4">
+                <h3 className="text-lg font-semibold">ステップ1: タグを識別</h3>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={manual}
+                    onChange={(e) => setManual(e.target.checked)}
+                    disabled={phase === "identifying"}
+                  />
+                  手動照会（NFC読取を行わず整理番号を直接入力する。検証用）
+                </label>
+                {manual && (
+                  <label className="flex flex-col gap-1 text-sm">
+                    整理番号
+                    <input
+                      className="rounded-md border border-black/15 px-3 py-2 dark:border-white/15 dark:bg-black"
+                      placeholder="A-001"
+                      value={manualTicketNumber}
+                      onChange={(e) => setManualTicketNumber(e.target.value)}
+                      disabled={phase === "identifying"}
+                    />
+                  </label>
+                )}
+
+                {message && (
+                  <p
+                    className={`text-sm ${messageIsError ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}
+                  >
+                    {message}
+                  </p>
+                )}
+
+                {phase === "identifying" && !manual ? (
+                  <NfcTapWaiting onCancel={handleCancelIdentify} />
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={phase === "identifying"}
+                      className="w-fit rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50"
+                    >
+                      {manual ? "照会する" : "タグを読み取る"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDialog}
+                      className="w-fit rounded-full border border-black/15 px-5 py-2 text-sm dark:border-white/15"
+                    >
+                      閉じる
+                    </button>
+                  </div>
+                )}
+              </form>
             )}
 
-            {message && (
-              <p className={`text-sm ${messageIsError ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}>
-                {message}
-              </p>
-            )}
+            {(phase === "identified" || phase === "completing") && identified && (
+              <form onSubmit={handleComplete} className="flex flex-col gap-4">
+                <h3 className="text-lg font-semibold">ステップ2: 受付名を入力して発行</h3>
+                <div className="rounded-md bg-zinc-100 p-3 text-sm dark:bg-zinc-800">
+                  <p>
+                    整理番号: <span className="font-semibold">{identified.ticketNumber}</span>
+                  </p>
+                  <p>
+                    時間枠: <span className="font-semibold">{identified.slotLabel ?? "-"}</span>
+                  </p>
+                </div>
+                <label className="flex flex-col gap-1 text-sm">
+                  受付名
+                  <input
+                    className="rounded-md border border-black/15 px-3 py-2 dark:border-white/15 dark:bg-black"
+                    placeholder="山田太郎"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    disabled={phase === "completing"}
+                  />
+                </label>
 
-            {phase === "identifying" && !manual ? (
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
-                <span className="text-sm font-medium">タグをかざしてください…</span>
-                <button
-                  type="button"
-                  onClick={handleCancelIdentify}
-                  className="rounded-full border border-black/15 px-4 py-2 text-sm dark:border-white/15"
-                >
-                  キャンセル
-                </button>
-              </div>
-            ) : (
-              <button
-                type="submit"
-                disabled={phase === "identifying"}
-                className="w-fit rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50"
-              >
-                {manual ? "照会する" : "タグを読み取る"}
-              </button>
-            )}
-          </form>
-        )}
+                {message && (
+                  <p
+                    className={`text-sm ${messageIsError ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}
+                  >
+                    {message}
+                  </p>
+                )}
 
-        {(phase === "identified" || phase === "completing") && identified && (
-          <form
-            onSubmit={handleComplete}
-            className="flex flex-col gap-4 rounded-xl border border-black/10 bg-white p-6 dark:border-white/10 dark:bg-zinc-900"
-          >
-            <h2 className="text-lg font-semibold">ステップ2: 受付名を入力して発行</h2>
-            <div className="rounded-md bg-zinc-100 p-3 text-sm dark:bg-zinc-800">
-              <p>
-                整理番号: <span className="font-semibold">{identified.ticketNumber}</span>
-              </p>
-              <p>
-                時間枠: <span className="font-semibold">{identified.slotLabel ?? "-"}</span>
-              </p>
-            </div>
-            <label className="flex flex-col gap-1 text-sm">
-              受付名
-              <input
-                className="rounded-md border border-black/15 px-3 py-2 dark:border-white/15 dark:bg-black"
-                placeholder="山田太郎"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                disabled={phase === "completing"}
-              />
-            </label>
-
-            {message && (
-              <p className={`text-sm ${messageIsError ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}>
-                {message}
-              </p>
+                {phase === "completing" && !manual ? (
+                  <NfcTapWaiting
+                    message="もう一度同じタグをかざしてください…"
+                    onCancel={handleCancelComplete}
+                  />
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={phase === "completing"}
+                      className="w-fit rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50"
+                    >
+                      {manual ? "発行する" : "書き込んで発行"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleBack}
+                      disabled={phase === "completing"}
+                      className="w-fit rounded-full border border-black/15 px-5 py-2 text-sm dark:border-white/15"
+                    >
+                      戻る
+                    </button>
+                    <button
+                      type="button"
+                      onClick={closeDialog}
+                      disabled={phase === "completing"}
+                      className="w-fit rounded-full border border-black/15 px-5 py-2 text-sm dark:border-white/15"
+                    >
+                      閉じる
+                    </button>
+                  </div>
+                )}
+              </form>
             )}
-
-            {phase === "completing" && !manual ? (
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
-                <span className="text-sm font-medium">もう一度同じタグをかざしてください…</span>
-                <button
-                  type="button"
-                  onClick={handleCancelComplete}
-                  className="rounded-full border border-black/15 px-4 py-2 text-sm dark:border-white/15"
-                >
-                  キャンセル
-                </button>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <button
-                  type="submit"
-                  disabled={phase === "completing"}
-                  className="w-fit rounded-full bg-foreground px-5 py-2 text-sm font-medium text-background disabled:opacity-50"
-                >
-                  {manual ? "発行する" : "書き込んで発行"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleBack}
-                  disabled={phase === "completing"}
-                  className="w-fit rounded-full border border-black/15 px-5 py-2 text-sm dark:border-white/15"
-                >
-                  戻る
-                </button>
-              </div>
-            )}
-          </form>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

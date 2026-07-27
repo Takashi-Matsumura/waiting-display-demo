@@ -113,38 +113,31 @@ function MediaSourceField({
 }
 
 /**
- * プレイリスト項目のサムネイル。画像はそのまま縮小表示し、動画は先頭付近のフレームを
+ * プレイリスト項目のサムネイル本体。画像はそのまま縮小表示し、動画は先頭付近のフレームを
  * 静止表示する(#t=0.5 のメディアフラグメントで再生位置を指定、JS側でのフレーム抽出は不要)。
- * src未設定(本文のみの画像スライド等)の場合は空の枠だけ表示する。
+ * src未設定(本文のみの画像スライド等)の場合は何も描画しない(枠は呼び出し側が用意する)。
+ * 枠のサイズは呼び出し側(動画=カード高さいっぱい、画像スライド=動画と同じ固定サイズ)で
+ * 制御するため、ここでは幅高さいっぱいに広がるだけの見た目のみを持つ。
  */
 function PlaylistThumbnail({ type, src }: { type: PlaylistItemType; src: string }) {
-  const boxClass =
-    "flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/10 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800";
-
-  if (!src) {
-    return <div className={boxClass} aria-hidden />;
-  }
+  if (!src) return null;
 
   if (type === "video") {
     return (
-      <div className={boxClass}>
-        <video
-          key={src}
-          src={`${src}#t=0.5`}
-          muted
-          playsInline
-          preload="metadata"
-          className="h-full w-full object-cover"
-        />
-      </div>
+      <video
+        key={src}
+        src={`${src}#t=0.5`}
+        muted
+        playsInline
+        preload="metadata"
+        className="h-full w-full object-cover"
+      />
     );
   }
 
   return (
-    <div className={boxClass}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt="" className="h-full w-full object-cover" />
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt="" className="h-full w-full object-cover" />
   );
 }
 
@@ -231,117 +224,138 @@ export default function VideoPanel() {
         {items.map((item, index) => (
           <div
             key={item.id}
-            className="flex flex-col gap-3 rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
+            className="flex gap-4 rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <PlaylistThumbnail type={item.type} src={item.src} />
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  {index + 1}
-                </span>
-                <select
-                  value={item.type}
-                  onChange={(e) =>
-                    updateItem(item.id, {
-                      type: e.target.value as PlaylistItemType,
-                      ...(e.target.value === "image" && item.durationMs === undefined
-                        ? { durationMs: DEFAULT_IMAGE_DURATION_MS }
-                        : {}),
-                    })
-                  }
-                  className="rounded-md border border-black/15 px-2 py-1 text-sm dark:border-white/15 dark:bg-black"
-                >
-                  <option value="video">動画</option>
-                  <option value="image">画像スライド</option>
-                </select>
+            <div className="flex flex-1 flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                    {index + 1}
+                  </span>
+                  <select
+                    value={item.type}
+                    onChange={(e) =>
+                      updateItem(item.id, {
+                        type: e.target.value as PlaylistItemType,
+                        ...(e.target.value === "image" && item.durationMs === undefined
+                          ? { durationMs: DEFAULT_IMAGE_DURATION_MS }
+                          : {}),
+                      })
+                    }
+                    className="rounded-md border border-black/15 px-2 py-1 text-sm dark:border-white/15 dark:bg-black"
+                  >
+                    <option value="video">動画</option>
+                    <option value="image">画像スライド</option>
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => moveItem(index, -1)}
+                    disabled={index === 0}
+                    className="rounded-full border border-black/15 px-2 py-1 text-xs disabled:opacity-30 dark:border-white/15"
+                    title="上へ"
+                  >
+                    ▲
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moveItem(index, 1)}
+                    disabled={index === items.length - 1}
+                    className="rounded-full border border-black/15 px-2 py-1 text-xs disabled:opacity-30 dark:border-white/15"
+                    title="下へ"
+                  >
+                    ▼
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeItem(item.id)}
+                    className="rounded-full border border-red-300 px-3 py-1 text-xs text-red-600 dark:border-red-900 dark:text-red-400"
+                  >
+                    削除
+                  </button>
+                </div>
               </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => moveItem(index, -1)}
-                  disabled={index === 0}
-                  className="rounded-full border border-black/15 px-2 py-1 text-xs disabled:opacity-30 dark:border-white/15"
-                  title="上へ"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  onClick={() => moveItem(index, 1)}
-                  disabled={index === items.length - 1}
-                  className="rounded-full border border-black/15 px-2 py-1 text-xs disabled:opacity-30 dark:border-white/15"
-                  title="下へ"
-                >
-                  ▼
-                </button>
-                <button
-                  type="button"
-                  onClick={() => removeItem(item.id)}
-                  className="rounded-full border border-red-300 px-3 py-1 text-xs text-red-600 dark:border-red-900 dark:text-red-400"
-                >
-                  削除
-                </button>
+
+              <div className="flex flex-col gap-1 text-xs">
+                {item.type === "video" ? "動画ファイル/URL" : "画像ファイル/URL（任意）"}
+                <MediaSourceField
+                  type={item.type}
+                  value={item.src}
+                  onChange={(src) => updateItem(item.id, { src })}
+                />
               </div>
-            </div>
 
-            <div className="flex flex-col gap-1 text-xs">
-              {item.type === "video" ? "動画ファイル/URL" : "画像ファイル/URL（任意）"}
-              <MediaSourceField
-                type={item.type}
-                value={item.src}
-                onChange={(src) => updateItem(item.id, { src })}
-              />
-            </div>
-
-            {item.type === "image" && (
-              <>
+              {item.type === "image" ? (
+                <>
+                  <div className="grid grid-cols-3 gap-3">
+                    <label className="flex flex-col gap-1 text-xs">
+                      タイトル
+                      <input
+                        type="text"
+                        className="w-full rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
+                        placeholder="例: ブース紹介"
+                        value={item.title ?? ""}
+                        onChange={(e) => updateItem(item.id, { title: e.target.value })}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs">
+                      表示時間（秒）
+                      <input
+                        type="number"
+                        min={1}
+                        className="w-full rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
+                        value={Math.round((item.durationMs ?? DEFAULT_IMAGE_DURATION_MS) / 1000)}
+                        onChange={(e) => {
+                          const seconds = Number(e.target.value);
+                          if (Number.isFinite(seconds) && seconds > 0) {
+                            updateItem(item.id, { durationMs: seconds * 1000 });
+                          }
+                        }}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-xs">
+                      テロップ（再生中に画面下部へ表示、任意）
+                      <input
+                        type="text"
+                        className="w-full rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
+                        placeholder="例: カードプログラミング体験は13:30から再開します"
+                        value={item.caption ?? ""}
+                        onChange={(e) => updateItem(item.id, { caption: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <label className="flex flex-col gap-1 text-xs">
+                    本文
+                    <textarea
+                      className="min-h-[60px] rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
+                      placeholder="スライドの説明文"
+                      value={item.body ?? ""}
+                      onChange={(e) => updateItem(item.id, { body: e.target.value })}
+                    />
+                  </label>
+                </>
+              ) : (
                 <label className="flex flex-col gap-1 text-xs">
-                  タイトル
+                  テロップ（再生中に画面下部へ表示、任意）
                   <input
                     type="text"
                     className="rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
-                    placeholder="例: ブース紹介"
-                    value={item.title ?? ""}
-                    onChange={(e) => updateItem(item.id, { title: e.target.value })}
+                    placeholder="例: カードプログラミング体験は13:30から再開します"
+                    value={item.caption ?? ""}
+                    onChange={(e) => updateItem(item.id, { caption: e.target.value })}
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-xs">
-                  本文
-                  <textarea
-                    className="min-h-[60px] rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
-                    placeholder="スライドの説明文"
-                    value={item.body ?? ""}
-                    onChange={(e) => updateItem(item.id, { body: e.target.value })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-xs">
-                  表示時間（秒）
-                  <input
-                    type="number"
-                    min={1}
-                    className="w-24 rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
-                    value={Math.round((item.durationMs ?? DEFAULT_IMAGE_DURATION_MS) / 1000)}
-                    onChange={(e) => {
-                      const seconds = Number(e.target.value);
-                      if (Number.isFinite(seconds) && seconds > 0) {
-                        updateItem(item.id, { durationMs: seconds * 1000 });
-                      }
-                    }}
-                  />
-                </label>
-              </>
-            )}
+              )}
+            </div>
 
-            <label className="flex flex-col gap-1 text-xs">
-              テロップ（再生中に画面下部へ表示、任意）
-              <input
-                type="text"
-                className="rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/15 dark:bg-black"
-                placeholder="例: カードプログラミング体験は13:30から再開します"
-                value={item.caption ?? ""}
-                onChange={(e) => updateItem(item.id, { caption: e.target.value })}
-              />
-            </label>
+            <div
+              className={`shrink-0 overflow-hidden rounded-md border border-black/10 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800 ${
+                item.type === "video" ? "w-40 self-stretch" : "h-64 w-40 self-start"
+              }`}
+            >
+              <PlaylistThumbnail type={item.type} src={item.src} />
+            </div>
           </div>
         ))}
       </div>

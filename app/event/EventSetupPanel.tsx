@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { jsonFetcher } from "@/lib/fetcher";
 import { encodeTicketPayload } from "@/lib/payload";
+import { buildReceptionUrl } from "@/lib/card-url";
 import NfcStatusBar from "@/app/components/NfcStatusBar";
 import { useNfcStatus } from "@/app/hooks/useNfcStatus";
 import { formatTimeRange, useSlots, type SlotStat } from "@/app/hooks/useSlots";
@@ -608,9 +609,14 @@ export default function EventSetupPanel({
           <div className="mt-6 flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
             <span className="text-sm font-medium">タグをかざしてください…</span>
             {armingSuggested && (
-              <p className="break-all px-4 text-center text-[10px] text-zinc-500">
-                {encodeTicketPayload({ t: armingSuggested, n: "", s: armingSlot.key })}
-              </p>
+              <>
+                <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                  {encodeTicketPayload({ t: armingSuggested, n: "", s: armingSlot.key })}
+                </p>
+                <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+                  {buildReceptionUrl({ t: armingSuggested, n: "", s: armingSlot.key })}
+                </p>
+              </>
             )}
           </div>
           <div className="mt-6 flex justify-end">
@@ -644,6 +650,13 @@ export default function EventSetupPanel({
             <span className="text-sm font-medium">タグをかざしてください…</span>
             <p className="break-all px-4 text-center text-[10px] text-zinc-500">
               {encodeTicketPayload({
+                t: armingReissue.ticketNumber,
+                n: armingReissue.name ?? "",
+                s: armingReissue.slotKey,
+              })}
+            </p>
+            <p className="break-all px-4 text-center text-[10px] text-zinc-500">
+              {buildReceptionUrl({
                 t: armingReissue.ticketNumber,
                 n: armingReissue.name ?? "",
                 s: armingReissue.slotKey,

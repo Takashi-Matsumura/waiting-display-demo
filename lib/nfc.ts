@@ -3,6 +3,7 @@
 // (参考: ted-stem-cards/lib/nfc.ts のシングルトン管理・キュー・重複除去パターンを踏襲)
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-require-imports */
 import { decodeTicketPayload, encodeTicketPayload, TicketPayload } from "./payload";
+import { buildReceptionUrl } from "./card-url";
 import {
   decodeNdefMessage,
   encodeNdefMessage,
@@ -244,26 +245,30 @@ export function cancelIdentify(): void {
   }
 }
 
-// ---- NDEF Text レコードの組立/解析 (TicketPayloadのtype='T'ラッピングのみ担当。
-//      複数レコードのTLV/メッセージ組立・解析は lib/ndef.ts に切り出し済み) ----
+// ---- NDEF Text/URI レコードの組立/解析 (TicketPayloadのtype='T'ラッピングと、
+//      受付情報URLのtype='U'ラッピングを担当。複数レコードのTLV/メッセージ組立・解析は
+//      lib/ndef.ts に切り出し済み) ----
 
 const PAGE_SIZE = 4;
 const USER_MEMORY_START_PAGE = 4; // NTAG のユーザーデータは page 4 から
-const INITIAL_READ_BYTES = 64; // NTAG213(144B)のうち先頭64Bをまず読む。TLV長が超える場合のみ追加読取。
+const INITIAL_READ_BYTES = 64; // まず先頭64Bを読む。TLV長が超える場合のみ追加読取(readNdefRecords参照)。
 // nfc-pcsc の reader.read() は既定でこの単位(16B)のREAD BINARY APDUに分割して送信する。
 // 読取バイト数がこの倍数でないと最終チャンクが16B未満になり、リーダーによっては
 // Le長不一致(Status code: 0x6c10)で拒否される(SONY PaSoRi等で確認)。
 const READ_PACKET_SIZE = 16;
 
-// NTAG機種ごとのユーザーメモリ容量(バイト)。機種は現状 NTAG213 決め打ち。
+// NTAG機種ごとのユーザーメモリ容量(バイト)。
 const NTAG_CAPACITY_BYTES = {
   NTAG213: 144,
   NTAG215: 504,
   NTAG216: 888,
 } as const;
-const TAG_USER_MEMORY_CAPACITY = NTAG_CAPACITY_BYTES.NTAG213;
+// 配布カードは NTAG215 前提。ただし機種混在時に設定領域を破壊しないよう、
+// 書込直前に CC(page3) から実容量を読んで優先する(readTagCapacity)。
+const TAG_USER_MEMORY_CAPACITY = NTAG_CAPACITY_BYTES.NTAG215;
 
 const TEXT_RECORD_TYPE = Buffer.from("T", "ascii"); // type='T' (0x54)
+const URI_RECORD_TYPE = Buffer.from("U", "ascii"); // type='U' (0x55)
 
 /** TicketPayloadのテキストをNDEF Textレコードのpayload(status byte + lang + text)にエンコードする。 */
 function encodeTextRecordPayload(text: string, lang = "en"): Buffer {
@@ -283,6 +288,51 @@ function decodeTextRecordPayload(payload: Buffer): string {
 /** レコードがwell-known type='T'(Textレコード)かどうか判定する。 */
 function isTextRecord(record: RawNdefRecord): boolean {
   return record.tnf === TNF_WELL_KNOWN && record.type.length === 1 && record.type[0] === 0x54;
+}
+
+// NFC Forum URI RTD の識別子コード(必要なぶんだけ)。先頭1バイトでURLの接頭辞を
+// 省略でき、タグの容量を節約できる(https:// なら8バイト→1バイト)。
+// 前方一致で最初にマッチしたものを採用するため、必ず長いプレフィックスから並べる
+// (将来 0x02 "https://www." を足す場合、0x04 "https://" より前に置く必要がある)。
+const URI_PREFIX_CODES: ReadonlyArray<readonly [code: number, prefix: string]> = [
+  [0x04, "https://"],
+  [0x03, "http://"],
+];
+const URI_PREFIX_CODE_NONE = 0x00; // 接頭辞なし(URL全体をそのまま格納)
+
+/** URL文字列をNDEF URIレコードのpayload(識別子コード1B + 残りのURL)にエンコードする。 */
+function encodeUriRecordPayload(uri: string): Buffer {
+  for (const [code, prefix] of URI_PREFIX_CODES) {
+    if (uri.startsWith(prefix)) {
+      // prefix はASCIIのみなので、文字数=バイト数として slice して問題ない。
+      return Buffer.concat([Buffer.from([code]), Buffer.from(uri.slice(prefix.length), "utf8")]);
+    }
+  }
+  return Buffer.concat([Buffer.from([URI_PREFIX_CODE_NONE]), Buffer.from(uri, "utf8")]);
+}
+
+/** レコードがwell-known type='U'(URIレコード)かどうか判定する。 */
+function isUriRecord(record: RawNdefRecord): boolean {
+  return record.tnf === TNF_WELL_KNOWN && record.type.length === 1 && record.type[0] === 0x55;
+}
+
+/**
+ * CC(Capability Container, page3)からNDEF利用可能なユーザーメモリ容量(バイト)を読む。
+ * 機種混在時に TAG_USER_MEMORY_CAPACITY(NTAG215想定)を鵜呑みにして書き込むと、より
+ * 容量の小さい機種(NTAG213等)の場合に page40 以降(ロックバイト/CFG/PWD領域)へ書き込んで
+ * しまい、タグを再起不能にしうる。そのため書込前に実容量を読んで優先する。
+ * 判定できない場合(NDEF未フォーマット等)は null を返す。
+ */
+async function readTagCapacity(reader: any): Promise<number | null> {
+  try {
+    // 4Bだけ読むとリーダーによってはLe長不一致で拒否されるため16B単位(page3-6)で読む。
+    const cc: Buffer = await reader.read(3, READ_PACKET_SIZE, PAGE_SIZE);
+    if (cc[0] !== 0xe1) return null; // NDEF未フォーマット(工場出荷状態など)
+    const size = cc[2] * 8; // NTAG213:0x12→144, NTAG215:0x3e→496, NTAG216:0x6d→872
+    return size > 0 ? size : null;
+  } catch {
+    return null;
+  }
 }
 
 /** カードの page4 以降を読み、NDEFメッセージ内の全レコードを返す(未解釈のraw形式)。 */
@@ -335,10 +385,16 @@ async function handlePendingIssue(reader: any, card: any): Promise<boolean> {
       payload: encodeTextRecordPayload(text),
     };
 
-    // read: 既存のNDEFメッセージを読み取り、自分のTextレコード以外(他アプリが書いた
-    // レコード等)を保持したまま、Textレコードだけを置き換える/無ければ追加する。
-    // 読取自体に失敗した場合(壊れたタグ・想定外のデータ等)は、既存データ保持を諦めて
-    // 白紙のタグとして扱い、自分のTextレコードのみを書き込む(オペレーターが手詰まりに
+    // Textレコードと同じ受付情報から、スマホでかざしたときに開くリプレイURLを作る。
+    const url = buildReceptionUrl(req.payload);
+    const uriRecord: RawNdefRecord = {
+      tnf: TNF_WELL_KNOWN,
+      type: URI_RECORD_TYPE,
+      payload: encodeUriRecordPayload(url),
+    };
+
+    // read: 既存のNDEFメッセージを読み取る。読取自体に失敗した場合(壊れたタグ・想定外の
+    // データ等)は、既存データ保持を諦めて白紙のタグとして扱う(オペレーターが手詰まりに
     // ならないよう、読取失敗を理由に書込全体を止めない)。
     let existingRecords: RawNdefRecord[] = [];
     try {
@@ -349,24 +405,28 @@ async function handlePendingIssue(reader: any, card: any): Promise<boolean> {
         err
       );
     }
-    const textIndex = existingRecords.findIndex(isTextRecord);
-    const records = [...existingRecords];
-    if (textIndex >= 0) {
-      records[textIndex] = textRecord;
-    } else {
-      records.push(textRecord);
-    }
 
-    // modify: 全レコードを1つのNDEFメッセージに再構成する。
+    // modify: [URIレコード, Textレコード, その他の既存レコード] の順に正規化する。
+    //  - URIは必ず先頭。Androidのタグディスパッチは「最初のレコード」でIntentを決めるため、
+    //    Textが先頭だとスマホでかざしてもURLが開かない。
+    //  - 既存のURIレコード(3D Ball が書いたリプレイURL)は保持せず、常に新しいURIで
+    //    置き換える。「準備/発行/再発行」は同じ物理タグを別の参加者へ割り当て直す操作で
+    //    あり、前の持ち主のリプレイURLを残すと他人の記録が開いてしまうため、破棄は意図的。
+    //  - T/U 以外のレコード(他アプリが書いたもの)は元の順序を保って末尾に残す。
+    const otherRecords = existingRecords.filter((r) => !isUriRecord(r) && !isTextRecord(r));
+    const records = [uriRecord, textRecord, ...otherRecords];
+
+    // 全レコードを1つのNDEFメッセージに再構成する。
     const message = encodeNdefMessage(records);
+
+    // 書込前にCCから実容量を読み、NTAG215想定の既定値より優先する(機種混在対策)。
+    const capacity = (await readTagCapacity(reader)) ?? TAG_USER_MEMORY_CAPACITY;
 
     // 4バイト境界にパディングしてページ単位で逐次書込する。
     // (参考実装同様、並列書込ではなくページごとに await することでハードウェア互換性を優先)
     const paddedLength = Math.ceil(message.length / PAGE_SIZE) * PAGE_SIZE;
-    if (paddedLength > TAG_USER_MEMORY_CAPACITY) {
-      throw new Error(
-        `書込データ(${paddedLength}B)がタグの容量(${TAG_USER_MEMORY_CAPACITY}B)を超えています。`
-      );
+    if (paddedLength > capacity) {
+      throw new Error(`書込データ(${paddedLength}B)がタグの容量(${capacity}B)を超えています。`);
     }
     const padded = Buffer.alloc(paddedLength, 0);
     message.copy(padded, 0);
@@ -378,7 +438,7 @@ async function handlePendingIssue(reader: any, card: any): Promise<boolean> {
       await reader.write(page, chunk, PAGE_SIZE);
     }
 
-    console.log(`[NFC] Ticket written to card UID=${card.uid}: ${text}`);
+    console.log(`[NFC] Ticket written to card UID=${card.uid}: ${text} / ${url}`);
     req.resolve({ uid: card.uid });
   } catch (err) {
     console.error(`[NFC] NDEF write failed:`, err);

@@ -113,6 +113,42 @@ function MediaSourceField({
 }
 
 /**
+ * プレイリスト項目のサムネイル。画像はそのまま縮小表示し、動画は先頭付近のフレームを
+ * 静止表示する(#t=0.5 のメディアフラグメントで再生位置を指定、JS側でのフレーム抽出は不要)。
+ * src未設定(本文のみの画像スライド等)の場合は空の枠だけ表示する。
+ */
+function PlaylistThumbnail({ type, src }: { type: PlaylistItemType; src: string }) {
+  const boxClass =
+    "flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-black/10 bg-zinc-100 dark:border-white/10 dark:bg-zinc-800";
+
+  if (!src) {
+    return <div className={boxClass} aria-hidden />;
+  }
+
+  if (type === "video") {
+    return (
+      <div className={boxClass}>
+        <video
+          key={src}
+          src={`${src}#t=0.5`}
+          muted
+          playsInline
+          preload="metadata"
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={boxClass}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" className="h-full w-full object-cover" />
+    </div>
+  );
+}
+
+/**
  * お昼休み中に受付ディスプレイ(/checkin)・お昼休み画面(/lunch)で全画面再生する
  * プレイリスト(動画・静止画スライド)を管理するタブ。
  *
@@ -198,7 +234,8 @@ export default function VideoPanel() {
             className="flex flex-col gap-3 rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-zinc-900"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
+                <PlaylistThumbnail type={item.type} src={item.src} />
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-100 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {index + 1}
                 </span>

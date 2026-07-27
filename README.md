@@ -26,9 +26,27 @@ npm run dev
 
 [http://localhost:3000](http://localhost:3000) を開きます。
 
+### 環境変数
+
+| 変数名 | 説明 | 未設定時 |
+|---|---|---|
+| `NEXT_PUBLIC_REPLAY_BASE_URL` | NTAGに書き込む受付情報URL（URIレコード）のベースURL。参加者がスマホでカードをかざすとこのURLが開きます。 | `https://ted-stem-cards-ten.vercel.app` |
+
+`.env.local` に設定します。
+
+```
+NEXT_PUBLIC_REPLAY_BASE_URL=https://ted-stem-cards-ten.vercel.app
+```
+
+- `https://` または `http://` で始まる必要があります（スキームが無いとURIレコードとして認識されず、スマホでかざしても何も開きません）。
+- `NEXT_PUBLIC_*` はビルド時に静的置換されるため、**変更したら dev サーバの再起動が必要**です。再起動を忘れると、発行画面のプレビューは旧URLのまま、実際にカードへ書き込まれるURLだけが新しくなる、というズレが起きます。
+- ベースURLが長いほど、NDEFメッセージの実効上限(254B)の関係でカードに書き込める受付名の長さが短くなります（既定URLの場合で全角22文字程度まで）。
+
 ### NFCリーダーについて
 
 `nfc-pcsc` / `better-sqlite3` はネイティブアドオンです。USB接続の PC/SC 対応 NFCリーダー（例: Sony RC-S300, ACR122 など）を接続したローカルPC上での実行を想定しています。リーダーが接続されていない環境でも、各画面の「手動」入力機能を使えば動作を確認できます。
+
+配布するNTAGは **NTAG215** を前提としています。
 
 整理券データは `data/waiting.db`（SQLite, WALモード）に保存されます。このディレクトリは `.gitignore` 対象です。
 

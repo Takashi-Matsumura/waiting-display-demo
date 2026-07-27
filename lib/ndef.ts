@@ -23,6 +23,10 @@ const NDEF_MESSAGE_TLV = 0x03;
 const TERMINATOR_TLV = 0xfe;
 const NULL_TLV = 0x00;
 
+// TLVの長さフィールドは1バイトだが、0xFF は「拡張長(3バイト長)」を表す予約値なので
+// 使えない。locateNdefMessageTlv() も len===0xff を拒否するため、実効上限は 0xFE = 254 バイト。
+export const MAX_NDEF_MESSAGE_BODY_BYTES = 0xfe;
+
 const FLAG_MB = 0x80;
 const FLAG_ME = 0x40;
 const FLAG_SR = 0x10;
@@ -66,8 +70,10 @@ export function encodeNdefMessage(records: RawNdefRecord[]): Buffer {
   encoded[encoded.length - 1][0] |= FLAG_ME;
 
   const body = Buffer.concat(encoded);
-  if (body.length > 0xff) {
-    throw new Error("NDEFメッセージが大きすぎます(拡張長TLVは非対応)。");
+  if (body.length > MAX_NDEF_MESSAGE_BODY_BYTES) {
+    throw new Error(
+      `NDEFメッセージが大きすぎます(${body.length}B > ${MAX_NDEF_MESSAGE_BODY_BYTES}B、拡張長TLVは非対応)。`
+    );
   }
 
   return Buffer.concat([

@@ -1,5 +1,6 @@
 import { Fragment } from "react";
-import { formatTimeRange, type SlotStat } from "@/app/hooks/useSlots";
+import type { SlotStat } from "@/app/hooks/useSlots";
+import SlotCapacityBadges from "@/app/components/SlotCapacityBadges";
 
 export interface SlotRowResult {
   slotId: number;
@@ -8,10 +9,13 @@ export interface SlotRowResult {
 }
 
 /**
- * 時間枠一覧のテーブル。整理券発行時の確認用に、イベント準備画面の
- * 「登録済みの時間枠」テーブルと同じ列に加え、「操作」列から発行ダイアログを開ける
- * (事前準備画面の「準備」列と統一した見た目にするため)。
- * タグ識別はタグ自体の内容で決まるため、どの行の「発行」を押しても同じダイアログが開く。
+ * 時間枠一覧のテーブル。整理券発行時の確認用に、キー・時間・次番号など発行操作に
+ * 直接関係しない列は省き、表示名・発行状況のみを表示する。
+ * 「残」の数値だけでは各券が未準備/準備済み/発行済み/チェックイン済み/無効のどれかが
+ * 区別できないため、定員全数の整理番号バッジ+色分け(SlotCapacityBadges)で代替する。
+ * タグ識別はタグ自体の内容で決まり、どの行の発行かを事前に選ぶ必要が無いため、
+ * 発行ボタンは行ごとではなくヘッダー行(列見出しの位置)に1つだけ置く。
+ * rowResult は、直前の発行で実際に識別された時間枠の行にだけ結果を表示するために使う。
  */
 export default function SlotsTable({
   slots,
@@ -39,49 +43,39 @@ export default function SlotsTable({
         <thead>
           <tr className="border-b border-black/10 text-xs text-zinc-500 dark:border-white/10">
             <th className="px-4 py-3 font-medium">表示名</th>
-            <th className="px-4 py-3 font-medium">キー</th>
-            <th className="px-4 py-3 font-medium">時間</th>
             <th className="px-4 py-3 font-medium">発行 / 定員</th>
-            <th className="px-4 py-3 font-medium">残</th>
-            <th className="px-4 py-3 font-medium">次番号</th>
-            <th className="px-4 py-3 font-medium">操作</th>
+            <th className="px-4 py-3 font-medium">整理券</th>
+            <th className="px-4 py-3 text-right">
+              <button
+                type="button"
+                onClick={onIssue}
+                disabled={issueDisabled}
+                className="rounded-full bg-foreground px-4 py-1.5 text-xs font-medium text-background disabled:opacity-40"
+              >
+                発行
+              </button>
+            </th>
           </tr>
         </thead>
         <tbody>
           {slots.map((slot) => {
-            const suggested =
-              slot.remaining > 0
-                ? `${slot.key}-${String(slot.capacity - slot.remaining + 1).padStart(2, "0")}`
-                : null;
             const rowMessage = rowResult?.slotId === slot.id ? rowResult : null;
             return (
               <Fragment key={slot.id}>
                 <tr className="border-b border-black/5 last:border-0 dark:border-white/5">
                   <td className="px-4 py-2 font-medium">{slot.label}</td>
-                  <td className="px-4 py-2 text-zinc-500">{slot.key}</td>
-                  <td className="px-4 py-2 text-zinc-500">
-                    {formatTimeRange(slot.startTime, slot.endTime)}
-                  </td>
                   <td className="px-4 py-2">
                     {slot.issued} / {slot.capacity}
                   </td>
-                  <td className="px-4 py-2">{slot.remaining}</td>
-                  <td className="px-4 py-2 text-zinc-500">{suggested ?? "満員"}</td>
                   <td className="px-4 py-2">
-                    <button
-                      type="button"
-                      onClick={onIssue}
-                      disabled={issueDisabled}
-                      className="rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background disabled:opacity-40"
-                    >
-                      発行
-                    </button>
+                    <SlotCapacityBadges slotId={slot.id} capacity={slot.capacity} />
                   </td>
+                  <td className="px-4 py-2" />
                 </tr>
                 {rowMessage && (
                   <tr className="border-b border-black/5 last:border-0 dark:border-white/5">
                     <td
-                      colSpan={7}
+                      colSpan={4}
                       className={`px-4 pb-3 text-xs ${
                         rowMessage.kind === "error"
                           ? "text-red-600 dark:text-red-400"

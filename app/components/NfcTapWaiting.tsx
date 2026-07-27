@@ -10,10 +10,12 @@ export default function NfcTapWaiting({
   message = "タグをかざしてください…",
   preview,
   onCancel,
+  cancelLabel = "キャンセル",
 }: {
   message?: string;
   preview?: ReactNode;
   onCancel: () => void;
+  cancelLabel?: string;
 }) {
   return (
     <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-black/15 py-8 dark:border-white/15">
@@ -24,7 +26,7 @@ export default function NfcTapWaiting({
         onClick={onCancel}
         className="rounded-full border border-black/15 px-4 py-2 text-sm dark:border-white/15"
       >
-        キャンセル
+        {cancelLabel}
       </button>
     </div>
   );

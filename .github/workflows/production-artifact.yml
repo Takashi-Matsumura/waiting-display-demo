@@ -1,0 +1,74 @@
+name: Production ZIP Artifact
+
+# 本番運用のWindows PC向けに、ビルド済み(.next)+ ネイティブアドオン(better-sqlite3 /
+# nfc-pcsc)ビルド済みの node_modules を含む実行可能なバンドルをZIPアーティファクトとして作る。
+# ネイティブアドオンはビルドしたOS/CPUアーキテクチャに依存するため、実行先(Windows)と同じ
+# windows-latest ランナー上でビルドする(macOS/Linuxでビルドすると起動しない)。
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      # optionalDependencies(better-sqlite3 / nfc-pcsc)含めてインストールする。
+      # 両者ともプリビルド優先・無ければ node-gyp でビルドする形式で、windows-latest には
+      # ビルドに必要な Visual Studio Build Tools が既定で入っている。
+      - name: Install dependencies
+        run: npm ci
+
+      # NEXT_PUBLIC_* はビルド時に静的置換されるため、書込前にここで確定させる必要がある。
+      # リポジトリの Variable が未設定の場合は lib/card-url.ts の既定値と同じ値にフォールバックする。
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_REPLAY_BASE_URL: ${{ vars.NEXT_PUBLIC_REPLAY_BASE_URL || 'https://ted-stem-cards-ten.vercel.app' }}
+
+      # 実行先PCで npm install が不要な、そのまま `npm run start` できる形に組み立てる。
+      # data/ と public/uploads/ は初回起動時にアプリ自身が作成するため同梱不要。
+      - name: Assemble runtime bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item .next dist/.next -Recurse
+          Copy-Item public dist/public -Recurse
+          Copy-Item node_modules dist/node_modules -Recurse
+          Copy-Item package.json dist/package.json
+          Copy-Item package-lock.json dist/package-lock.json
+          Copy-Item next.config.ts dist/next.config.ts
+
+      - name: Write run instructions to job summary
+        shell: pwsh
+        run: |
+          @"
+          ## 実行方法
+
+          1. このアーティファクト(ZIP)をダウンロードして展開する
+          2. 展開先のPCに Node.js 24.x がインストールされていることを確認する(このビルドと同じメジャーバージョンが必要)
+          3. USB接続のNFCリーダーを接続する
+          4. 展開したフォルダで以下を実行する:
+
+          ``````
+          npm run start
+          ``````
+
+          5. http://localhost:3000 を開く
+
+          書込先URL(NEXT_PUBLIC_REPLAY_BASE_URL): ${{ vars.NEXT_PUBLIC_REPLAY_BASE_URL || 'https://ted-stem-cards-ten.vercel.app' }}
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: waiting-display-demo-production-${{ github.run_number }}
+          path: dist
+          retention-days: 14
